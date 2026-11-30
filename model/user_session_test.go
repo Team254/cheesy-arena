@@ -22,7 +22,7 @@ func TestUserSessionCrud(t *testing.T) {
 	db := setupTestDb(t)
 	defer db.Close()
 
-	session := UserSession{0, "token1", "Bertha", time.Now()}
+	session := UserSession{0, "token1", "Bertha", time.Now(), time.Now().Add(time.Hour)}
 	err := db.CreateUserSession(&session)
 	assert.Nil(t, err)
 	session2, err := db.GetUserSessionByToken("token1")
@@ -30,6 +30,7 @@ func TestUserSessionCrud(t *testing.T) {
 	assert.Equal(t, session.Token, session2.Token)
 	assert.Equal(t, session.Username, session2.Username)
 	assert.True(t, session.CreatedAt.Equal(session2.CreatedAt))
+	assert.True(t, session.ExpiresAt.Equal(session2.ExpiresAt))
 
 	db.DeleteUserSession(session.Id)
 	session2, err = db.GetUserSessionByToken("token1")
@@ -41,7 +42,7 @@ func TestTruncateUserSessions(t *testing.T) {
 	db := setupTestDb(t)
 	defer db.Close()
 
-	session := UserSession{0, "token1", "Bertha", time.Now()}
+	session := UserSession{0, "token1", "Bertha", time.Now(), time.Time{}}
 	db.CreateUserSession(&session)
 	db.TruncateUserSessions()
 	session2, err := db.GetUserSessionByToken("token1")
