@@ -3,13 +3,17 @@
 package web
 
 import (
+	"bytes"
 	"github.com/Team254/cheesy-arena/field"
 	"github.com/Team254/cheesy-arena/websocket"
 	gorillawebsocket "github.com/gorilla/websocket"
 	"github.com/stretchr/testify/assert"
+	"log"
 	"net/http"
+	"os"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestTeamEStopDisplay(t *testing.T) {
@@ -55,13 +59,14 @@ func TestTeamEStopDisplayLogin(t *testing.T) {
 	)
 	assert.Equal(t, 200, recorder.Code)
 	assert.Contains(t, recorder.Body.String(), `data-authorized="true"`)
-	assert.NotContains(t, recorder.Body.String(), "loginRequired")
 }
 
 func TestTeamEStopDisplayWebsocketLogin(t *testing.T) {
 	web := setupTestWeb(t)
 	web.arena.EventSettings.AdminPassword = "admin"
 	web.arena.MatchState = field.AutoPeriod
+	teamEStopAuthorizationCheckPeriod = 10 * time.Millisecond
+	defer func() { teamEStopAuthorizationCheckPeriod = time.Second }()
 
 	server, wsUrl := web.startTestServer()
 	defer server.Close()
@@ -73,6 +78,7 @@ func TestTeamEStopDisplayWebsocketLogin(t *testing.T) {
 	assert.Nil(t, err)
 	defer conn.Close()
 	ws := websocket.NewTestWebsocket(conn)
+	assert.Equal(t, map[string]any{"Authorized": false}, readWebsocketType(t, ws, "authorization"))
 	readWebsocketTypeEventually(t, ws, "realtimeScore", 10)
 	for _, messageType := range []string{"eStop", "aStop", "aStopRelease"} {
 		ws.Write(messageType, nil)
@@ -90,10 +96,28 @@ func TestTeamEStopDisplayWebsocketLogin(t *testing.T) {
 	assert.Nil(t, err)
 	defer conn2.Close()
 	ws2 := websocket.NewTestWebsocket(conn2)
+	assert.Equal(t, map[string]any{"Authorized": true}, readWebsocketType(t, ws2, "authorization"))
 	readWebsocketTypeEventually(t, ws2, "realtimeScore", 10)
+	var logBuffer bytes.Buffer
+	log.SetOutput(&logBuffer)
+	defer log.SetOutput(os.Stderr)
 	ws2.Write("eStop", nil)
 	readWebsocketTypeEventually(t, ws2, "arenaStatus", 20)
 	assert.Equal(t, true, web.arena.AllianceStations["B2"].EStop)
+
+	// Every stop command is logged with the display that sent it.
+	assert.Contains(t, logBuffer.String(), "Team E-stop display 2 (nickname \"\", address 127.0.0.1:")
+	assert.Contains(t, logBuffer.String(), "station B2) sent eStop: accepted")
+
+	// Once the session expires, the display is told straight away, so that it can show the login banner before anyone
+	// presses a button, and the stop commands are rejected without the display reconnecting.
+	assert.Nil(t, web.arena.Database.TruncateUserSessions())
+	assert.Equal(t, map[string]any{"Authorized": false}, readWebsocketTypeEventually(t, ws2, "authorization", 20))
+	ws2.Write("aStop", nil)
+	message := readWebsocketTypeEventually(t, ws2, "error", 20)
+	assert.Contains(t, message, "must be logged in as admin")
+	assert.Equal(t, false, web.arena.AllianceStations["B2"].AStop)
+	assert.Contains(t, logBuffer.String(), "sent aStop: rejected: This display must be logged in as admin")
 }
 
 // Logs in as admin and returns the session cookie to send with later requests.
@@ -118,6 +142,7 @@ func TestTeamEStopDisplayWebsocket(t *testing.T) {
 	ws := websocket.NewTestWebsocket(conn)
 
 	// Should get a few status updates right after connection.
+	readWebsocketType(t, ws, "authorization")
 	readWebsocketType(t, ws, "displayConfiguration")
 	readWebsocketType(t, ws, "matchTiming")
 	readWebsocketType(t, ws, "arenaStatus")
@@ -203,6 +228,7 @@ func TestTeamEStopDisplayWebsocketInvalidStation(t *testing.T) {
 	ws := websocket.NewTestWebsocket(conn)
 
 	// The display still connects, so it can be reconfigured, but every stop command is rejected.
+	readWebsocketType(t, ws, "authorization")
 	readWebsocketType(t, ws, "displayConfiguration")
 	readWebsocketTypeEventually(t, ws, "realtimeScore", 10)
 	web.arena.MatchState = field.AutoPeriod

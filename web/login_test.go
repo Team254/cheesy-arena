@@ -4,8 +4,10 @@
 package web
 
 import (
+	"github.com/Team254/cheesy-arena/model"
 	"github.com/stretchr/testify/assert"
 	"testing"
+	"time"
 )
 
 func TestLoginDisplay(t *testing.T) {
@@ -47,4 +49,30 @@ func TestLoginDisplay(t *testing.T) {
 	// Check that hitting the reader-level protected page works now.
 	recorder = web.getHttpResponseWithHeaders("/match_play?p1=v1&p2=v2", map[string]string{"Cookie": cookie})
 	assert.Equal(t, 200, recorder.Code)
+}
+
+func TestLoginSessionExpiry(t *testing.T) {
+	web := setupTestWeb(t)
+	web.arena.EventSettings.AdminPassword = "admin"
+
+	// The session cookie lasts across browser restarts, for the length of the session.
+	recorder := web.postHttpResponse("/login", "username=admin&password=admin")
+	assert.Equal(t, 303, recorder.Code)
+	assert.Contains(t, recorder.Header().Get("Set-Cookie"), "Max-Age=57600")
+	cookie := loginAsAdmin(t, web)
+	recorder = web.getHttpResponseWithHeaders("/match_play", map[string]string{"Cookie": cookie})
+	assert.Equal(t, 200, recorder.Code)
+
+	// Once a session is older than the session duration, it is rejected and deleted, even if the cookie is still sent.
+	expiredSession := model.UserSession{
+		Token: "expired-token", Username: adminUser, CreatedAt: time.Now().Add(-sessionDuration - time.Minute),
+	}
+	assert.Nil(t, web.arena.Database.CreateUserSession(&expiredSession))
+	recorder = web.getHttpResponseWithHeaders(
+		"/match_play", map[string]string{"Cookie": sessionTokenCookie + "=expired-token"},
+	)
+	assert.Equal(t, 307, recorder.Code)
+	session, err := web.arena.Database.GetUserSessionByToken("expired-token")
+	assert.Nil(t, err)
+	assert.Nil(t, session)
 }

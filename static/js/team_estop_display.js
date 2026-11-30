@@ -66,6 +66,23 @@ var updateConnection = function () {
   connected = nowConnected;
   $("body").attr("data-connected", connected);
   $("#disconnectedBanner").toggle(!connected);
+  updateLoginBanner();
+  updateStopButtons();
+};
+
+// Shows a full-width banner, like the disconnected one, whenever the display isn't logged in, so that it's obvious
+// before anyone presses a button that the stop buttons won't work. The disconnected banner takes its place while
+// disconnected, since the login can't be checked then.
+var updateLoginBanner = function () {
+  $("#loginRequired").toggle(connected && !authorized);
+};
+
+// Handles a websocket message telling the display whether it is logged in, sent when it connects and whenever that
+// changes.
+var handleAuthorization = function (data) {
+  authorized = data.Authorized;
+  $("body").attr("data-authorized", authorized);
+  updateLoginBanner();
   updateStopButtons();
 };
 
@@ -198,6 +215,9 @@ $(function () {
     {
       arenaStatus: function (event) {
         handleArenaStatus(event.data);
+      },
+      authorization: function (event) {
+        handleAuthorization(event.data);
       },
       error: function (event) {
         showErrorMessage(event.data);

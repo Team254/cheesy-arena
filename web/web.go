@@ -16,11 +16,15 @@ import (
 	"strconv"
 	"strings"
 	"text/template"
+	"time"
 )
 
 const (
 	sessionTokenCookie = "session_token"
 	adminUser          = "admin"
+	// How long a login lasts, so that displays left logged in (such as the team E-stop displays) stay logged in for a
+	// full day of matches across browser restarts, but need the password again each morning.
+	sessionDuration = 16 * time.Hour
 )
 
 type Web struct {

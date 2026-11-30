@@ -452,13 +452,43 @@ func TestArenaReleaseAStopWhilePhysicalButtonHeld(t *testing.T) {
 		assert.True(t, arena.AllianceStations["R1"].AStop, softwareFirst)
 		assert.True(t, arena.AllianceStations["R1"].PreMatchAStop, softwareFirst)
 
-		// Once the button is let go, the software A-stop is still latched and can then be released.
+		// The physical button always wins, so letting go of it releases the software A-stop too.
+		arena.handleTeamStop("R1", false, false)
+		assert.False(t, arena.AllianceStations["R1"].AStop, softwareFirst)
+		assert.False(t, arena.AllianceStations["R1"].PreMatchAStop, softwareFirst)
+		assert.Nil(t, arena.ReleaseAStop("R1"), softwareFirst)
+
+		// A software A-stop made after the button was let go stays latched until it is released in software.
+		assert.Nil(t, arena.AStop("R1"))
 		arena.handleTeamStop("R1", false, false)
 		assert.True(t, arena.AllianceStations["R1"].AStop, softwareFirst)
 		assert.Nil(t, arena.ReleaseAStop("R1"), softwareFirst)
 		assert.False(t, arena.AllianceStations["R1"].AStop, softwareFirst)
-		assert.False(t, arena.AllianceStations["R1"].PreMatchAStop, softwareFirst)
 	}
+}
+
+func TestArenaPhysicalAStopReleasedDuringAuto(t *testing.T) {
+	arena := setupTestArena(t)
+	for _, allianceStation := range arena.AllianceStations {
+		allianceStation.Bypass = true
+		allianceStation.aStopReset = true
+	}
+
+	// With both a software A-stop and the physical button active going into the match, letting go of the button during
+	// the autonomous period keeps the A-stop latched until the period is over, as for the physical button alone.
+	assert.Nil(t, arena.AStop("R1"))
+	arena.handleTeamStop("R1", false, true)
+	assert.Nil(t, arena.StartMatch())
+	arena.Update()
+	assert.Equal(t, AutoPeriod, arena.MatchState)
+	arena.handleTeamStop("R1", false, false)
+	assert.True(t, arena.AllianceStations["R1"].AStop)
+	assert.False(t, arena.AllianceStations["R1"].PreMatchAStop)
+	arena.MatchStartTime = time.Now().Add(-game.GetDurationToAutoEnd())
+	arena.Update()
+	assert.Equal(t, PausePeriod, arena.MatchState)
+	arena.handleTeamStop("R1", false, false)
+	assert.False(t, arena.AllianceStations["R1"].AStop)
 }
 
 func TestArenaAssignTeamKeepsHeldPhysicalAStop(t *testing.T) {

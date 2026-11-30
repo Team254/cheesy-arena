@@ -29,9 +29,9 @@ Team-facing display at each alliance station, with touch buttons that let the te
       <div id="invalidStation" class="statusBanner">
         INVALID STATION '{{.Station}}' &ndash; CONFIGURE THIS DISPLAY FOR R1&ndash;R3 OR B1&ndash;B3
       </div>
-    {{else if not .Authorized}}
-      <a id="loginRequired" class="statusBanner" href="{{.LoginUrl}}">
-        NOT LOGGED IN &ndash; TAP HERE TO LOG IN AS ADMIN TO ENABLE THE STOP BUTTONS
+    {{else}}
+      <a id="loginRequired" class="statusBanner" href="{{.LoginUrl}}" style="display: none;">
+        NOT LOGGED IN<small>Tap here to log in</small>
       </a>
     {{end}}
     <div id="disconnectedBanner" class="statusBanner" style="display: none;">DISCONNECTED</div>

@@ -34,7 +34,13 @@ func (web *Web) loginPostHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	http.SetCookie(w, &http.Cookie{Name: sessionTokenCookie, Value: session.Token})
+	// Give the cookie an expiry so that it survives browser restarts until the session expires.
+	http.SetCookie(
+		w,
+		&http.Cookie{
+			Name: sessionTokenCookie, Value: session.Token, Path: "/", MaxAge: int(sessionDuration.Seconds()),
+		},
+	)
 	redirectUrl := r.URL.Query().Get("redirect")
 	if redirectUrl == "" {
 		redirectUrl = "/"
@@ -96,6 +102,13 @@ func (web *Web) getUserSessionFromCookie(r *http.Request) *model.UserSession {
 	session, err := web.arena.Database.GetUserSessionByToken(token.Value)
 	if err != nil {
 		log.Printf("Failed to get user session by token: %v", err)
+	}
+	if session != nil && time.Since(session.CreatedAt) > sessionDuration {
+		// Enforce the expiry on the server too, so that a copied or long-lived cookie stops working.
+		if err := web.arena.Database.DeleteUserSession(session.Id); err != nil {
+			log.Printf("Failed to delete expired user session: %v", err)
+		}
+		return nil
 	}
 	return session
 }

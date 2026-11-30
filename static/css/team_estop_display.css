@@ -133,12 +133,19 @@ body[data-alliance=B] #teamBar {
   line-height: 10vh;
   text-align: center;
 }
-#invalidStation, #loginRequired {
+#invalidStation {
   font-size: 5vh;
   line-height: 7vh;
 }
-#loginRequired {
+/* Looks like the disconnected banner, but is also the link to the login page. */
+#loginRequired, #loginRequired:hover, #loginRequired:active {
+  color: #000;
+  text-decoration: none;
+}
+#loginRequired small {
   display: block;
+  font-size: 4vh;
+  line-height: 5vh;
   text-decoration: underline;
 }
 /* While disconnected, on a display set up for an invalid station, or on one that isn't logged in, the buttons are

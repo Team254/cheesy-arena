@@ -11,7 +11,12 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"time"
 )
+
+// How often a connected team E-stop display's login is checked, so that it shows a banner soon after the login stops
+// being valid.
+var teamEStopAuthorizationCheckPeriod = time.Second
 
 // Renders the team-facing display at each alliance station, showing the team number and touch buttons that let the
 // team E-stop or A-stop its own robot.
@@ -60,16 +65,23 @@ func (web *Web) teamEStopDisplayWebsocketHandler(w http.ResponseWriter, r *http.
 	station := r.URL.Query().Get("station")
 	stationValid := web.isTeamStation(station)
 
-	// The stop commands control the field, so they need the same admin login as the referee panel's stop controls. The
-	// display itself can still connect without it, to show status and be reconfigured remotely.
-	authorized := web.requestIsAdmin(r)
-
 	ws, err := websocket.NewWebsocket(w, r)
 	if err != nil {
 		handleWebErr(w, err)
 		return
 	}
 	defer closeWebsocket(ws)
+
+	// Tell the display whether it is logged in, and keep telling it whenever that changes (for example when the session
+	// expires or the password is changed), so that it shows a banner straight away rather than only once a stop button
+	// is pressed. This is sent before the notifiers start so that it is always the first message.
+	if err = ws.Write("authorization", teamEStopAuthorization{web.requestIsAdmin(r)}); err != nil {
+		log.Println(err)
+		return
+	}
+	done := make(chan struct{})
+	defer close(done)
+	go web.watchTeamEStopAuthorization(ws, r, done)
 
 	// Subscribe the websocket to the notifiers whose messages will be passed on to the client, in a separate goroutine.
 	go ws.HandleNotifiers(
@@ -99,7 +111,11 @@ func (web *Web) teamEStopDisplayWebsocketHandler(w http.ResponseWriter, r *http.
 		case "eStop", "aStop", "aStopRelease":
 			if !stationValid {
 				err = fmt.Errorf("This display is not configured for a valid alliance station ('%s').", station)
-			} else if !authorized {
+			} else if !web.requestIsAdmin(r) {
+				// The stop commands control the field, so they need the same admin login as the referee panel's stop
+				// controls. The display itself can still connect without it, to show status and be reconfigured remotely.
+				// The login is checked on every command so that an expired session or a password change takes effect
+				// without the display reconnecting.
 				err = fmt.Errorf("This display must be logged in as admin to use the stop buttons.")
 			} else if messageType == "eStop" {
 				err = web.arena.EStop(station)
@@ -108,11 +124,47 @@ func (web *Web) teamEStopDisplayWebsocketHandler(w http.ResponseWriter, r *http.
 			} else {
 				err = web.arena.ReleaseAStop(station)
 			}
+			// Log every stop command, accepted or not, so that there is a trace of which display stopped a team.
+			result := "accepted"
+			if err != nil {
+				result = "rejected: " + err.Error()
+			}
+			log.Printf(
+				"Team E-stop display %s (nickname %q, address %s, station %s) sent %s: %s",
+				display.DisplayConfiguration.Id, display.DisplayConfiguration.Nickname, r.RemoteAddr, station,
+				messageType, result,
+			)
 		default:
 			err = fmt.Errorf("Invalid message type '%s'.", messageType)
 		}
 		if err != nil {
 			writeWebsocketError(ws, err.Error())
+		}
+	}
+}
+
+// The message that tells a team E-stop display whether it is logged in, and so whether its stop buttons will work.
+type teamEStopAuthorization struct {
+	Authorized bool
+}
+
+// Checks the display's login periodically until done is closed, and sends the display its new authorization whenever it
+// changes. The display has already been sent its authorization when it connected.
+func (web *Web) watchTeamEStopAuthorization(ws *websocket.Websocket, r *http.Request, done <-chan struct{}) {
+	authorized := web.requestIsAdmin(r)
+	ticker := time.NewTicker(teamEStopAuthorizationCheckPeriod)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-done:
+			return
+		case <-ticker.C:
+			if nowAuthorized := web.requestIsAdmin(r); nowAuthorized != authorized {
+				authorized = nowAuthorized
+				if err := ws.Write("authorization", teamEStopAuthorization{authorized}); err != nil {
+					return
+				}
+			}
 		}
 	}
 }

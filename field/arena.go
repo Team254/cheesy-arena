@@ -1541,6 +1541,11 @@ func (arena *Arena) handleTeamStop(station string, eStopState, aStopState bool) 
 		// an E-stop made then must not be released, since the match start runs separately from the arena loop.
 		allianceStation.EStop = false
 	}
+	if allianceStation.physicalAStop && !aStopState {
+		// The physical button always wins over the software A-stop, so letting go of it also releases a software A-stop
+		// made before the match. During the autonomous period the A-stop still stays latched until the period is over.
+		allianceStation.PreMatchAStop = false
+	}
 	allianceStation.physicalAStop = aStopState
 	if aStopState {
 		allianceStation.AStop = true
