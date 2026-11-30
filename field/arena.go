@@ -121,6 +121,7 @@ type AllianceStation struct {
 	Team                 *model.Team
 	WifiStatus           network.TeamWifiStatus
 	aStopReset           bool
+	physicalAStop        bool
 	PreMatchAStop        bool
 	GameData             string
 	TeamMismatch         bool
@@ -993,7 +994,8 @@ func (arena *Arena) assignTeam(teamId int, station string) error {
 	arena.stopMutex.Lock()
 	if currentTeam := arena.AllianceStations[station].Team; isBeforeMatch(arena.MatchState) &&
 		(currentTeam == nil || currentTeam.Id != teamId) {
-		arena.AllianceStations[station].AStop = false
+		// A physical button that is still held keeps the A-stop.
+		arena.AllianceStations[station].AStop = arena.AllianceStations[station].physicalAStop
 		arena.AllianceStations[station].PreMatchAStop = false
 	}
 	arena.stopMutex.Unlock()
@@ -1501,12 +1503,14 @@ func (arena *Arena) ReleaseAStop(station string) error {
 		return fmt.Errorf("cannot release A-stop once the match has started")
 	}
 	allianceStation := arena.AllianceStations[station]
-	if !allianceStation.PreMatchAStop {
-		aStop := allianceStation.AStop
+	// Check the physical button separately from the software latch, since both can be active at once. Releasing the
+	// latch while the button is held would clear the A-stop until the next PLC cycle, during which the match could start.
+	if allianceStation.physicalAStop || (!allianceStation.PreMatchAStop && allianceStation.AStop) {
 		arena.stopMutex.Unlock()
-		if aStop {
-			return fmt.Errorf("cannot release an A-stop that is held by the physical button")
-		}
+		return fmt.Errorf("cannot release an A-stop that is held by the physical button")
+	}
+	if !allianceStation.PreMatchAStop {
+		arena.stopMutex.Unlock()
 		// Nothing to release.
 		return nil
 	}
@@ -1532,10 +1536,12 @@ func (arena *Arena) handleTeamStop(station string, eStopState, aStopState bool) 
 	allianceStation := arena.AllianceStations[station]
 	if eStopState {
 		allianceStation.EStop = true
-	} else if arena.MatchTimeSec() == 0 {
-		// Keep the E-stop latched until the match is over.
+	} else if arena.MatchTimeSec() == 0 && arena.MatchState != StartMatch {
+		// Keep the E-stop latched until the match is over. The match time is also zero while the match is starting, but
+		// an E-stop made then must not be released, since the match start runs separately from the arena loop.
 		allianceStation.EStop = false
 	}
+	allianceStation.physicalAStop = aStopState
 	if aStopState {
 		allianceStation.AStop = true
 	} else if arena.MatchState != AutoPeriod {

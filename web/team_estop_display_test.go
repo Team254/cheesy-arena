@@ -7,6 +7,8 @@ import (
 	"github.com/Team254/cheesy-arena/websocket"
 	gorillawebsocket "github.com/gorilla/websocket"
 	"github.com/stretchr/testify/assert"
+	"net/http"
+	"strings"
 	"testing"
 )
 
@@ -33,6 +35,74 @@ func TestTeamEStopDisplay(t *testing.T) {
 		assert.Contains(t, recorder.Body.String(), `data-station-valid="false"`, station)
 		assert.Contains(t, recorder.Body.String(), "INVALID STATION", station)
 	}
+	assert.Contains(t, recorder.Body.String(), `data-authorized="true"`)
+	assert.NotContains(t, recorder.Body.String(), "loginRequired")
+}
+
+func TestTeamEStopDisplayLogin(t *testing.T) {
+	web := setupTestWeb(t)
+	web.arena.EventSettings.AdminPassword = "admin"
+
+	// Without logging in, the display still gets the page, but marked as unauthorized and with a link to log in.
+	recorder := web.getHttpResponse("/displays/team_estop?displayId=1&station=B1")
+	assert.Equal(t, 200, recorder.Code)
+	assert.Contains(t, recorder.Body.String(), `data-authorized="false"`)
+	assert.Contains(t, recorder.Body.String(), "loginRequired")
+	assert.Contains(t, recorder.Body.String(), `/login?redirect=%2Fdisplays%2Fteam_estop%3FdisplayId%3D1%26station%3DB1`)
+
+	recorder = web.getHttpResponseWithHeaders(
+		"/displays/team_estop?displayId=1&station=B1", map[string]string{"Cookie": loginAsAdmin(t, web)},
+	)
+	assert.Equal(t, 200, recorder.Code)
+	assert.Contains(t, recorder.Body.String(), `data-authorized="true"`)
+	assert.NotContains(t, recorder.Body.String(), "loginRequired")
+}
+
+func TestTeamEStopDisplayWebsocketLogin(t *testing.T) {
+	web := setupTestWeb(t)
+	web.arena.EventSettings.AdminPassword = "admin"
+	web.arena.MatchState = field.AutoPeriod
+
+	server, wsUrl := web.startTestServer()
+	defer server.Close()
+
+	// Without logging in, the display still connects and gets status updates, but every stop command is rejected.
+	conn, _, err := gorillawebsocket.DefaultDialer.Dial(
+		wsUrl+"/displays/team_estop/websocket?displayId=1&station=B2", nil,
+	)
+	assert.Nil(t, err)
+	defer conn.Close()
+	ws := websocket.NewTestWebsocket(conn)
+	readWebsocketTypeEventually(t, ws, "realtimeScore", 10)
+	for _, messageType := range []string{"eStop", "aStop", "aStopRelease"} {
+		ws.Write(messageType, nil)
+		message := readWebsocketTypeEventually(t, ws, "error", 20)
+		assert.Contains(t, message, "must be logged in as admin", messageType)
+	}
+	assert.Equal(t, false, web.arena.AllianceStations["B2"].EStop)
+	assert.Equal(t, false, web.arena.AllianceStations["B2"].AStop)
+
+	// Once logged in, the stop commands work.
+	conn2, _, err := gorillawebsocket.DefaultDialer.Dial(
+		wsUrl+"/displays/team_estop/websocket?displayId=2&station=B2",
+		http.Header{"Cookie": []string{loginAsAdmin(t, web)}},
+	)
+	assert.Nil(t, err)
+	defer conn2.Close()
+	ws2 := websocket.NewTestWebsocket(conn2)
+	readWebsocketTypeEventually(t, ws2, "realtimeScore", 10)
+	ws2.Write("eStop", nil)
+	readWebsocketTypeEventually(t, ws2, "arenaStatus", 20)
+	assert.Equal(t, true, web.arena.AllianceStations["B2"].EStop)
+}
+
+// Logs in as admin and returns the session cookie to send with later requests.
+func loginAsAdmin(t *testing.T, web *Web) string {
+	recorder := web.postHttpResponse("/login", "username=admin&password=admin")
+	assert.Equal(t, 303, recorder.Code)
+	cookie, _, _ := strings.Cut(recorder.Header().Get("Set-Cookie"), ";")
+	assert.Contains(t, cookie, "session_token=")
+	return cookie
 }
 
 func TestTeamEStopDisplayWebsocket(t *testing.T) {

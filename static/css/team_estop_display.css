@@ -133,13 +133,18 @@ body[data-alliance=B] #teamBar {
   line-height: 10vh;
   text-align: center;
 }
-#invalidStation {
+#invalidStation, #loginRequired {
   font-size: 5vh;
   line-height: 7vh;
 }
-/* While disconnected, or on a display set up for an invalid station, the buttons are greyed out like unavailable ones,
-   since presses can't reach the field. */
-body[data-connected=false] #stopButtons button, body[data-station-valid=false] #stopButtons button {
+#loginRequired {
+  display: block;
+  text-decoration: underline;
+}
+/* While disconnected, on a display set up for an invalid station, or on one that isn't logged in, the buttons are
+   greyed out like unavailable ones, since presses can't reach the field. */
+body[data-connected=false] #stopButtons button, body[data-station-valid=false] #stopButtons button,
+body[data-authorized=false] #stopButtons button {
   background-color: #555;
   color: #999;
   border: 0;

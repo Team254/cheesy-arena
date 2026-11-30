@@ -12,6 +12,7 @@ const errorMessageDurationMs = 3000;
 
 var station = "";
 var stationValid = false;
+var authorized = false;
 var websocket;
 var websocketOpen = false;
 var lastArenaStatusTime = 0;
@@ -33,9 +34,10 @@ var isAStopReleasable = function () {
 
 // Updates the stop buttons from the match state and the latched stops. The E-stop is usable only while a match is in
 // progress. The A-stop is usable before the match and during the autonomous period; an A-stop made before the match can
-// be released by tapping the button again until the match starts. Both are disabled while the display is disconnected.
+// be released by tapping the button again until the match starts. Both are disabled while the display is disconnected
+// or not logged in as admin.
 var updateStopButtons = function () {
-  var usable = connected && stationValid;
+  var usable = connected && stationValid && authorized;
   var eStopAvailable = ["START_MATCH", "AUTO_PERIOD", "PAUSE_PERIOD", "TELEOP_PERIOD"].includes(matchState);
   $("#eStopButton")
     .prop("disabled", !usable || eStopped || !eStopAvailable)
@@ -169,6 +171,7 @@ $(function () {
   var urlParams = new URLSearchParams(window.location.search);
   station = urlParams.get("station") || "";
   stationValid = $("body").attr("data-station-valid") === "true";
+  authorized = $("body").attr("data-authorized") === "true";
   $("body").attr("data-alliance", station.charAt(0)).attr("data-connected", connected);
   $("#disconnectedBanner").show();
   updateStopButtons();

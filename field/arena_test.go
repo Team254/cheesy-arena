@@ -432,6 +432,74 @@ func TestArenaReleasePhysicalAStop(t *testing.T) {
 	assert.False(t, arena.AllianceStations["R2"].AStop)
 }
 
+func TestArenaReleaseAStopWhilePhysicalButtonHeld(t *testing.T) {
+	for _, softwareFirst := range []bool{true, false} {
+		arena := setupTestArena(t)
+
+		// With both a software A-stop and the physical button active, in either order, the release is rejected without
+		// waiting for the next PLC cycle, and the A-stop stays on.
+		if softwareFirst {
+			assert.Nil(t, arena.AStop("R1"))
+			arena.handleTeamStop("R1", false, true)
+		} else {
+			arena.handleTeamStop("R1", false, true)
+			assert.Nil(t, arena.AStop("R1"))
+		}
+		err := arena.ReleaseAStop("R1")
+		if assert.NotNil(t, err, softwareFirst) {
+			assert.Contains(t, err.Error(), "held by the physical button", softwareFirst)
+		}
+		assert.True(t, arena.AllianceStations["R1"].AStop, softwareFirst)
+		assert.True(t, arena.AllianceStations["R1"].PreMatchAStop, softwareFirst)
+
+		// Once the button is let go, the software A-stop is still latched and can then be released.
+		arena.handleTeamStop("R1", false, false)
+		assert.True(t, arena.AllianceStations["R1"].AStop, softwareFirst)
+		assert.Nil(t, arena.ReleaseAStop("R1"), softwareFirst)
+		assert.False(t, arena.AllianceStations["R1"].AStop, softwareFirst)
+		assert.False(t, arena.AllianceStations["R1"].PreMatchAStop, softwareFirst)
+	}
+}
+
+func TestArenaAssignTeamKeepsHeldPhysicalAStop(t *testing.T) {
+	arena := setupTestArena(t)
+	arena.Database.CreateTeam(&model.Team{Id: 254})
+
+	// A new team clears a software A-stop from before the match, but not one from a physical button that is still held.
+	assert.Nil(t, arena.AStop("R1"))
+	arena.handleTeamStop("R1", false, true)
+	assert.Nil(t, arena.assignTeam(254, "R1"))
+	assert.True(t, arena.AllianceStations["R1"].AStop)
+	assert.False(t, arena.AllianceStations["R1"].PreMatchAStop)
+}
+
+func TestArenaEStopDuringStartMatchWithPlcDisabled(t *testing.T) {
+	arena := setupTestArena(t)
+	var plc FakePlc
+	plc.isEnabled = false
+	arena.Plc = &plc
+	for _, allianceStation := range arena.AllianceStations {
+		allianceStation.Bypass = true
+		allianceStation.aStopReset = true
+	}
+	assert.Nil(t, arena.StartMatch())
+	assert.Equal(t, StartMatch, arena.MatchState)
+
+	// An E-stop made while the match is starting stays latched, even if the arena loop releases software stops before
+	// it moves on to the autonomous period.
+	assert.Nil(t, arena.EStop("R1"))
+	arena.handlePlcInputOutput()
+	assert.True(t, arena.AllianceStations["R1"].EStop)
+	arena.Update()
+	assert.Equal(t, AutoPeriod, arena.MatchState)
+	assert.True(t, arena.AllianceStations["R1"].EStop)
+
+	// It is released once the match is over.
+	arena.MatchState = PostMatch
+	arena.handlePlcInputOutput()
+	assert.False(t, arena.AllianceStations["R1"].EStop)
+}
+
 func TestArenaSubstitutionDuringAutoKeepsAStop(t *testing.T) {
 	arena := setupTestArena(t)
 	arena.Database.CreateTeam(&model.Team{Id: 254})

@@ -13,7 +13,7 @@ Team-facing display at each alliance station, with touch buttons that let the te
     <link rel="stylesheet" href="/static/css/cheesy-arena.css"/>
     <link rel="stylesheet" href="/static/css/team_estop_display.css"/>
   </head>
-  <body data-station-valid="{{.StationValid}}">
+  <body data-station-valid="{{.StationValid}}" data-authorized="{{.Authorized}}">
     <div id="teamBar">
       <div id="matchTimer" class="barBox">
         <div class="barValue" id="matchTimerValue"></div>
@@ -29,6 +29,10 @@ Team-facing display at each alliance station, with touch buttons that let the te
       <div id="invalidStation" class="statusBanner">
         INVALID STATION '{{.Station}}' &ndash; CONFIGURE THIS DISPLAY FOR R1&ndash;R3 OR B1&ndash;B3
       </div>
+    {{else if not .Authorized}}
+      <a id="loginRequired" class="statusBanner" href="{{.LoginUrl}}">
+        NOT LOGGED IN &ndash; TAP HERE TO LOG IN AS ADMIN TO ENABLE THE STOP BUTTONS
+      </a>
     {{end}}
     <div id="disconnectedBanner" class="statusBanner" style="display: none;">DISCONNECTED</div>
     <div id="errorMessage" style="display: none;"></div>

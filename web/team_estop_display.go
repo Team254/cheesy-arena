@@ -27,13 +27,16 @@ func (web *Web) teamEStopDisplayHandler(w http.ResponseWriter, r *http.Request) 
 	}
 
 	// An invalid station still gets the page, so that the display can be reconfigured remotely, but the page shows that
-	// it isn't usable and the websocket rejects any stop commands from it.
+	// it isn't usable and the websocket rejects any stop commands from it. Likewise, a display that isn't logged in as
+	// admin gets the page, showing a link to log in, but the websocket rejects its stop commands.
 	station := r.URL.Query().Get("station")
 	data := struct {
 		*model.EventSettings
 		Station      string
 		StationValid bool
-	}{web.arena.EventSettings, station, web.isTeamStation(station)}
+		Authorized   bool
+		LoginUrl     string
+	}{web.arena.EventSettings, station, web.isTeamStation(station), web.requestIsAdmin(r), loginUrl(r)}
 	err = template.ExecuteTemplate(w, "team_estop_display.html", data)
 	if err != nil {
 		handleWebErr(w, err)
@@ -56,6 +59,10 @@ func (web *Web) teamEStopDisplayWebsocketHandler(w http.ResponseWriter, r *http.
 	// reconnects with its new station.
 	station := r.URL.Query().Get("station")
 	stationValid := web.isTeamStation(station)
+
+	// The stop commands control the field, so they need the same admin login as the referee panel's stop controls. The
+	// display itself can still connect without it, to show status and be reconfigured remotely.
+	authorized := web.requestIsAdmin(r)
 
 	ws, err := websocket.NewWebsocket(w, r)
 	if err != nil {
@@ -92,6 +99,8 @@ func (web *Web) teamEStopDisplayWebsocketHandler(w http.ResponseWriter, r *http.
 		case "eStop", "aStop", "aStopRelease":
 			if !stationValid {
 				err = fmt.Errorf("This display is not configured for a valid alliance station ('%s').", station)
+			} else if !authorized {
+				err = fmt.Errorf("This display must be logged in as admin to use the stop buttons.")
 			} else if messageType == "eStop" {
 				err = web.arena.EStop(station)
 			} else if messageType == "aStop" {
