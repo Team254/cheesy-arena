@@ -12,6 +12,8 @@ type UserSession struct {
 	Token     string
 	Username  string
 	CreatedAt time.Time
+	// When the session stops being valid, or zero if it lasts until the browser is closed.
+	ExpiresAt time.Time
 }
 
 func (database *Database) CreateUserSession(session *UserSession) error {

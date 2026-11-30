@@ -22,9 +22,9 @@ import (
 const (
 	sessionTokenCookie = "session_token"
 	adminUser          = "admin"
-	// How long a login lasts, so that displays left logged in (such as the team E-stop displays) stay logged in for a
-	// full day of matches across browser restarts, but need the password again each morning.
-	sessionDuration = 16 * time.Hour
+	// How long a login made from a team E-stop display lasts, so that the display stays logged in for a full day of
+	// matches across browser restarts, but needs the password again each morning. Other logins aren't affected.
+	teamEStopSessionDuration = 16 * time.Hour
 )
 
 type Web struct {
